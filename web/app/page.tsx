@@ -1,12 +1,12 @@
 import { CodeBlock } from "./components/CodeBlock";
 
 const QUICKSTART = `# Install
-npm install -g basely
+npm install -g @basely-cli/cli
 
-# Configure
+# Connect
 basely auth setup --url https://api.basely.cc --key <your-key>
 
-# Create a database (< 1 second)
+# Create a database (under a second)
 basely projects create myapp
 
 # Run a migration
@@ -19,8 +19,8 @@ const MCP_CONFIG = `// claude_desktop_config.json
 {
   "mcpServers": {
     "basely": {
-      "command": "node",
-      "args": ["/path/to/basely/mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "@basely-cli/cli", "mcp"],
       "env": {
         "BASELY_API_URL": "https://api.basely.cc",
         "BASELY_API_KEY": "bly_..."
@@ -29,45 +29,72 @@ const MCP_CONFIG = `// claude_desktop_config.json
   }
 }`;
 
-const AGENT_LOOP = `# Claude can now call these tools with no human steps:
-create_project     → spins up a DB, returns connection string
-apply_migration    → runs your schema SQL
-execute_sql        → queries and inserts data
-get_schema         → introspects tables for context
-gen_types          → outputs TypeScript interfaces
-delete_project     → tears it all down`;
+const AGENT_PROMPT = `# Tell Claude:
+"Create a Postgres project called myapp, run this migration:
+  CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL);
+then generate TypeScript types."
 
-const API_ROUTES = [
-  { method: "POST",   path: "/auth/signup",               desc: "Create account → JWT" },
-  { method: "POST",   path: "/auth/login",                desc: "Login → JWT" },
-  { method: "POST",   path: "/auth/keys",                 desc: "Generate API key (use JWT)" },
-  { method: "GET",    path: "/auth/keys",                 desc: "List API keys" },
-  { method: "POST",   path: "/projects",                  desc: "Provision database → connection string" },
-  { method: "GET",    path: "/projects",                  desc: "List your projects" },
-  { method: "POST",   path: "/projects/:id/query",        desc: "Execute SQL" },
-  { method: "GET",    path: "/projects/:id/schema",       desc: "Introspect schema" },
-  { method: "POST",   path: "/projects/:id/migrations",   desc: "Apply named migration" },
-  { method: "GET",    path: "/projects/:id/migrations",   desc: "List applied migrations" },
-  { method: "DELETE", path: "/projects/:id",              desc: "Drop project + schema" },
-];
-
-const PLANS = [
-  { name: "Hobby",   price: "$0",  period: "forever",    features: ["1 project", "500 MB storage", "Never pauses", "Community support"], cta: "Start free",   highlight: false },
-  { name: "Indie",   price: "$5",  period: "/ month",    features: ["3 projects", "2 GB storage",  "Never pauses", "Email support"],      cta: "Get started", highlight: true  },
-  { name: "Builder", price: "$15", period: "/ month",    features: ["10 projects","10 GB storage", "Never pauses", "Priority support"],   cta: "Get started", highlight: false },
-];
-
-const FEATURES = [
-  { icon: "⚡", title: "Sub-second provisioning", body: "Schema-per-tenant on a shared cluster. No container spin-up, no waiting. Your DB is ready before your next line of code." },
-  { icon: "🤖", title: "MCP-native",              body: "7 tools Claude and Cursor can call directly. create_project, execute_sql, gen_types — zero human steps from idea to running DB." },
-  { icon: "💸", title: "Indie-friendly pricing",  body: "Free tier never pauses after 7 days. Paid tier starts at $5/mo. No surprise bills from forgotten databases." },
-];
+# Claude calls in sequence — no human steps:
+create_project  → DB ready, connection string returned
+apply_migration → schema applied
+gen_types       → TypeScript interfaces written to src/db.ts`;
 
 const methodColor: Record<string, string> = {
   GET: "text-blue-400",
   POST: "text-green-400",
   DELETE: "text-red-400",
 };
+
+const API_ROUTES = [
+  { method: "POST",   path: "/auth/signup",               desc: "Create account → JWT" },
+  { method: "POST",   path: "/auth/login",                desc: "Login → JWT" },
+  { method: "POST",   path: "/auth/keys",                 desc: "Generate API key" },
+  { method: "POST",   path: "/projects",                  desc: "Provision database → connection string" },
+  { method: "GET",    path: "/projects",                  desc: "List your projects" },
+  { method: "POST",   path: "/projects/:id/query",        desc: "Execute SQL" },
+  { method: "GET",    path: "/projects/:id/schema",       desc: "Introspect tables + columns" },
+  { method: "POST",   path: "/projects/:id/migrations",   desc: "Apply named migration" },
+  { method: "DELETE", path: "/projects/:id",              desc: "Drop project + schema" },
+];
+
+const COMPARISON = [
+  { label: "Monthly baseline (production-ready)", supabase: "$110–120/mo", basely: "$15/mo", win: true },
+  { label: "Auth at 500k MAUs", supabase: "+$1,300/mo", basely: "Bring your own (free)", win: true },
+  { label: "Egress fees", supabase: "$0.09/GB after 250 GB", basely: "None", win: true },
+  { label: "Surprise bills", supabase: "Common (compute + egress)", basely: "Flat rate, no surprises", win: true },
+  { label: "Anon key / public API", supabase: "Yes — CVE affects 10% of apps", basely: "No anon key, ever", win: true },
+  { label: "Connection string ownership", supabase: "Abstracted behind SDK", basely: "Standard Postgres URI, yours", win: true },
+  { label: "Provisioning time", supabase: "30–60 seconds", basely: "Under 1 second", win: true },
+  { label: "MCP / AI agent tools", supabase: "Bolted on", basely: "Primary interface", win: true },
+  { label: "Auth, storage, realtime", supabase: "Included", basely: "Bring your own", win: false },
+];
+
+const PLANS = [
+  {
+    name: "Hobby",
+    price: "$0",
+    period: "forever",
+    features: ["1 project", "Never pauses", "Daily backups", "Community support"],
+    cta: "Start free",
+    highlight: false,
+  },
+  {
+    name: "Indie",
+    price: "$5",
+    period: "/ month",
+    features: ["3 projects", "Never pauses", "Daily backups", "Email support — 24h response"],
+    cta: "Get started",
+    highlight: true,
+  },
+  {
+    name: "Builder",
+    price: "$15",
+    period: "/ month",
+    features: ["10 projects", "Never pauses", "Daily backups", "Priority support — same day"],
+    cta: "Get started",
+    highlight: false,
+  },
+];
 
 export default function Home() {
   return (
@@ -78,9 +105,10 @@ export default function Home() {
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <span className="text-white font-semibold text-lg tracking-tight">basely</span>
           <div className="flex items-center gap-6 text-sm text-white/60">
-            <a href="#docs"    className="hover:text-white transition-colors">Docs</a>
+            <a href="/docs" className="hover:text-white transition-colors">Docs</a>
             <a href="#pricing" className="hover:text-white transition-colors">Pricing</a>
-            <a href="https://github.com/dbforge-dev/basely" target="_blank" rel="noopener" className="hover:text-white transition-colors">GitHub</a>
+            <a href="https://github.com/dbforge-dev/dbforge" target="_blank" rel="noopener" className="hover:text-white transition-colors">GitHub</a>
+            <a href="/login" className="hover:text-white transition-colors">Log in</a>
             <a href="/signup" className="bg-white text-black px-4 py-1.5 rounded-md font-medium hover:bg-white/90 transition-colors">
               Get started
             </a>
@@ -89,71 +117,129 @@ export default function Home() {
       </nav>
 
       {/* Hero */}
-      <section className="max-w-4xl mx-auto px-6 pt-24 pb-20 text-center">
-        <div className="inline-block bg-white/5 border border-white/10 text-white/50 text-xs px-3 py-1 rounded-full mb-6 font-mono">
-          open source · MCP-ready · self-hostable
+      <section className="max-w-4xl mx-auto px-6 pt-24 pb-16 text-center">
+        <div className="inline-block bg-orange-400/10 border border-orange-400/20 text-orange-400 text-xs px-3 py-1 rounded-full mb-6 font-mono">
+          Supabase billing you $110/mo for Postgres you could have for $15?
         </div>
         <h1 className="text-5xl font-bold text-white leading-tight mb-6">
-          Postgres in under a second.<br />
-          <span className="text-white/40">For AI agents and indie devs.</span>
+          Just the Postgres.<br />
+          <span className="text-white/40">No MAU fees. No egress. No anon key.</span>
         </h1>
-        <p className="text-white/50 text-lg mb-10 max-w-2xl mx-auto leading-relaxed">
-          basely provisions isolated Postgres databases instantly — no containers, no waiting.
-          Claude, Cursor, and your CLI can create databases, run migrations, and generate TypeScript types without any human steps.
+        <p className="text-white/50 text-lg mb-4 max-w-2xl mx-auto leading-relaxed">
+          Basely provisions isolated Postgres databases in under a second.
+          Bring your own auth (Clerk, Better Auth, whatever). Pay a flat rate that doesn&apos;t scale with your users.
+        </p>
+        <p className="text-white/30 text-sm mb-10 font-mono">
+          Standard Postgres connection string. No SDK lock-in. Works with Prisma, Drizzle, or raw <code className="text-white/50">pg</code>.
         </p>
         <div className="flex items-center justify-center gap-4">
-          <a href="#docs" className="bg-white text-black px-6 py-3 rounded-lg font-semibold hover:bg-white/90 transition-colors">
-            Quickstart →
+          <a href="/signup" className="bg-white text-black px-6 py-3 rounded-lg font-semibold hover:bg-white/90 transition-colors">
+            Get started free →
           </a>
-          <a href="https://github.com/dbforge-dev/basely" target="_blank" rel="noopener" className="border border-white/20 text-white/60 px-6 py-3 rounded-lg font-medium hover:border-white/40 hover:text-white transition-colors">
-            View on GitHub
+          <a href="#compare" className="border border-white/20 text-white/60 px-6 py-3 rounded-lg font-medium hover:border-white/40 hover:text-white transition-colors">
+            Compare to Supabase
           </a>
         </div>
       </section>
 
-      {/* Features */}
-      <section className="max-w-5xl mx-auto px-6 pb-20 grid grid-cols-1 md:grid-cols-3 gap-4">
-        {FEATURES.map(f => (
-          <div key={f.title} className="bg-white/5 border border-white/10 rounded-xl p-6">
-            <div className="text-2xl mb-3">{f.icon}</div>
-            <h3 className="text-white font-semibold mb-2">{f.title}</h3>
-            <p className="text-white/50 text-sm leading-relaxed">{f.body}</p>
+      {/* Security callout */}
+      <section className="max-w-4xl mx-auto px-6 pb-16">
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-8 grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div>
+            <div className="text-white text-sm font-semibold mb-2">No anon key</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              A May 2025 CVE found 10% of Supabase apps had tables fully readable via the public anon key. Basely has no anon key — your schema is only accessible via your scoped connection string.
+            </p>
           </div>
-        ))}
+          <div>
+            <div className="text-white text-sm font-semibold mb-2">No shared superuser</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              Supabase&apos;s SQL editor runs as the Postgres superuser, silently bypassing RLS. Every Basely project is an isolated schema + scoped role. Nothing else has access.
+            </p>
+          </div>
+          <div>
+            <div className="text-white text-sm font-semibold mb-2">Predictable cost</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              Supabase&apos;s real production baseline is $110–120/mo after compute upgrades. Add $1,300/mo for auth at 500k users. Basely: $15/mo flat. No compute tiers, no egress, no MAU meter.
+            </p>
+          </div>
+        </div>
       </section>
 
-      {/* Docs */}
+      {/* Comparison table */}
+      <section id="compare" className="max-w-4xl mx-auto px-6 pb-20">
+        <h2 className="text-3xl font-bold text-white mb-2">Basely vs Supabase</h2>
+        <p className="text-white/40 text-sm mb-8">For teams who need Postgres, not a full BaaS.</p>
+        <div className="rounded-xl border border-white/10 overflow-hidden">
+          <div className="grid grid-cols-3 bg-white/5 px-5 py-3 text-xs text-white/30 font-medium uppercase tracking-wide">
+            <div></div>
+            <div className="text-center">Supabase</div>
+            <div className="text-center text-white">Basely</div>
+          </div>
+          {COMPARISON.map((row, i) => (
+            <div key={row.label} className={`grid grid-cols-3 px-5 py-4 items-center ${i < COMPARISON.length - 1 ? "border-b border-white/5" : ""}`}>
+              <div className="text-white/50 text-sm">{row.label}</div>
+              <div className="text-center text-white/30 text-sm">{row.supabase}</div>
+              <div className={`text-center text-sm font-medium ${row.win ? "text-green-400" : "text-white/30"}`}>{row.basely}</div>
+            </div>
+          ))}
+        </div>
+        <p className="text-white/20 text-xs mt-3">* Supabase baseline: Small compute ($15) is too weak for production; Medium ($60) + Pro ($25) + egress = $110–120/mo typical. Auth at 500k MAUs based on published Supabase pricing.</p>
+      </section>
+
+      {/* Who it's for */}
+      <section className="max-w-4xl mx-auto px-6 pb-20">
+        <h2 className="text-3xl font-bold text-white mb-8">Who switches to Basely</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white/5 border border-white/10 rounded-xl p-6">
+            <div className="text-white font-semibold mb-2 text-sm">Teams replacing Supabase Auth</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              You moved to Clerk, Better Auth, or Lucia because Supabase Auth hit the MAU wall.
+              Keep the Postgres — move it here. Flat rate, standard connection string, no re-architecture.
+            </p>
+          </div>
+          <div className="bg-white/5 border border-white/10 rounded-xl p-6">
+            <div className="text-white font-semibold mb-2 text-sm">Indie devs running multiple projects</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              Supabase free tier pauses after 7 days. Pro covers 1 project. Builder covers 10 projects at $15/mo total —
+              not $25 per project.
+            </p>
+          </div>
+          <div className="bg-white/5 border border-white/10 rounded-xl p-6">
+            <div className="text-white font-semibold mb-2 text-sm">AI agents that need a database</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              Claude and Cursor can create a project, run migrations, execute queries, and generate TypeScript types
+              in a single prompt — with no human in the loop. MCP-native from day one.
+            </p>
+          </div>
+          <div className="bg-white/5 border border-white/10 rounded-xl p-6">
+            <div className="text-white font-semibold mb-2 text-sm">Startups tired of surprise bills</div>
+            <p className="text-white/40 text-sm leading-relaxed">
+              Egress charges, compute tier jumps, MAU overages. Basely is $15/mo. That&apos;s the whole bill.
+              No meters running in the background.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* MCP / AI section */}
+      <section className="max-w-4xl mx-auto px-6 pb-20">
+        <h2 className="text-3xl font-bold text-white mb-2">MCP — built for AI agents</h2>
+        <p className="text-white/40 mb-8">Add to Claude Desktop or Cursor. Your agent can provision, migrate, and query without any human steps.</p>
+        <div className="space-y-6">
+          <CodeBlock code={MCP_CONFIG} lang="json" />
+          <CodeBlock code={AGENT_PROMPT} lang="bash" />
+        </div>
+      </section>
+
+      {/* CLI quickstart */}
       <section id="docs" className="max-w-4xl mx-auto px-6 pb-20">
-        <h2 className="text-3xl font-bold text-white mb-2">Quickstart</h2>
-        <p className="text-white/40 mb-10">Up and running in 2 minutes.</p>
+        <h2 className="text-3xl font-bold text-white mb-2">CLI quickstart</h2>
+        <p className="text-white/40 mb-8">Works with any Postgres client — Prisma, Drizzle, raw <code className="text-white/60 font-mono text-sm">pg</code>, psql.</p>
+        <CodeBlock code={QUICKSTART} lang="bash" />
 
-        <div className="space-y-10">
-          <div>
-            <h3 className="text-white font-semibold mb-3 flex items-center gap-2">
-              <span className="bg-white/10 text-white/50 text-xs px-2 py-0.5 rounded font-mono">1</span>
-              CLI
-            </h3>
-            <CodeBlock code={QUICKSTART} lang="bash" />
-          </div>
-          <div>
-            <h3 className="text-white font-semibold mb-3 flex items-center gap-2">
-              <span className="bg-white/10 text-white/50 text-xs px-2 py-0.5 rounded font-mono">2</span>
-              MCP — Claude & Cursor
-            </h3>
-            <CodeBlock code={MCP_CONFIG} lang="json" />
-          </div>
-          <div>
-            <h3 className="text-white font-semibold mb-3 flex items-center gap-2">
-              <span className="bg-white/10 text-white/50 text-xs px-2 py-0.5 rounded font-mono">3</span>
-              What your agent can do
-            </h3>
-            <CodeBlock code={AGENT_LOOP} lang="bash" />
-          </div>
-        </div>
-
-        {/* API reference */}
-        <div className="mt-16">
-          <h3 className="text-white font-semibold text-xl mb-6">REST API</h3>
+        <div className="mt-12">
+          <h3 className="text-white font-semibold text-lg mb-4">REST API</h3>
           <div className="rounded-xl border border-white/10 overflow-hidden">
             {API_ROUTES.map((r, i) => (
               <div key={r.path} className={`flex items-center gap-4 px-5 py-3 ${i < API_ROUTES.length - 1 ? "border-b border-white/5" : ""}`}>
@@ -169,7 +255,8 @@ export default function Home() {
       {/* Pricing */}
       <section id="pricing" className="max-w-5xl mx-auto px-6 pb-24">
         <h2 className="text-3xl font-bold text-white mb-2">Pricing</h2>
-        <p className="text-white/40 mb-10">No credit card required to start.</p>
+        <p className="text-white/40 mb-2">Flat rate. No credit card to start. No meters.</p>
+        <p className="text-white/30 text-sm mb-10 font-mono">No egress fees · No MAU fees · No compute tiers · No surprise charges</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {PLANS.map(p => (
@@ -194,6 +281,13 @@ export default function Home() {
             </div>
           ))}
         </div>
+
+        <div className="mt-6 bg-white/5 border border-white/10 rounded-xl px-6 py-4">
+          <p className="text-white/30 text-sm text-center">
+            Running Supabase in production? You&apos;re likely paying $110–120/mo before auth overages.
+            {" "}<a href="/signup" className="text-white/60 underline hover:text-white transition-colors">Switch to Basely for $15/mo.</a>
+          </p>
+        </div>
       </section>
 
       {/* Footer */}
@@ -201,8 +295,9 @@ export default function Home() {
         <div className="max-w-6xl mx-auto flex items-center justify-between text-white/30 text-sm">
           <span className="font-medium">basely</span>
           <div className="flex gap-6">
-            <a href="https://github.com/dbforge-dev/basely" target="_blank" rel="noopener" className="hover:text-white/60 transition-colors">GitHub</a>
-            <a href="mailto:hello@dbforge.dev" className="hover:text-white/60 transition-colors">Contact</a>
+            <a href="/docs" className="hover:text-white/60 transition-colors">Docs</a>
+            <a href="https://github.com/dbforge-dev/dbforge" target="_blank" rel="noopener" className="hover:text-white/60 transition-colors">GitHub</a>
+            <a href="mailto:hello@basely.cc" className="hover:text-white/60 transition-colors">hello@basely.cc</a>
           </div>
         </div>
       </footer>
