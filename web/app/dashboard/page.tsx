@@ -9,6 +9,13 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? "https://dbforge-api.fly.dev";
 
 interface Project { id: string; schema_name: string; created_at: string }
 interface BillingStatus { plan: string; projectCount: number; limit: { projects: number; label: string } }
+interface Backup {
+  id: string
+  status: 'pending' | 'completed' | 'failed'
+  size_bytes: number | null
+  created_at: string
+  error_message: string | null
+}
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -42,6 +49,10 @@ function Dashboard() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [upgrading, setUpgrading] = useState<string | null>(null);
+  const [expandedProject, setExpandedProject] = useState<string | null>(null);
+  const [backups, setBackups] = useState<Record<string, Backup[]>>({});
+  const [backupsLoading, setBackupsLoading] = useState<Record<string, boolean>>({});
+  const [triggeringBackup, setTriggeringBackup] = useState<string | null>(null);
 
   const upgraded = searchParams.get("upgraded") === "1";
 
@@ -103,6 +114,52 @@ function Dashboard() {
       window.location.href = url;
     } finally {
       setUpgrading(null);
+    }
+  }
+
+  async function loadBackups(projectId: string) {
+    if (!apiKey) return;
+    setBackupsLoading(prev => ({ ...prev, [projectId]: true }));
+    try {
+      const res = await fetch(`${API}/projects/${projectId}/backups`, {
+        headers: { Authorization: `Bearer ${apiKey}` }
+      });
+      const data = await res.json();
+      setBackups(prev => ({ ...prev, [projectId]: data.backups }));
+    } finally {
+      setBackupsLoading(prev => ({ ...prev, [projectId]: false }));
+    }
+  }
+
+  async function triggerBackup(projectId: string) {
+    if (!apiKey) return;
+    setTriggeringBackup(projectId);
+    try {
+      await fetch(`${API}/projects/${projectId}/backups`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` }
+      });
+      setTimeout(() => loadBackups(projectId), 2000);
+    } finally {
+      setTriggeringBackup(null);
+    }
+  }
+
+  async function downloadBackup(projectId: string, backupId: string) {
+    if (!apiKey) return;
+    const res = await fetch(`${API}/projects/${projectId}/backups/${backupId}/download`, {
+      headers: { Authorization: `Bearer ${apiKey}` }
+    });
+    const { url } = await res.json();
+    window.open(url, '_blank');
+  }
+
+  function toggleProject(projectId: string) {
+    if (expandedProject === projectId) {
+      setExpandedProject(null);
+    } else {
+      setExpandedProject(projectId);
+      if (!backups[projectId]) loadBackups(projectId);
     }
   }
 
@@ -250,12 +307,70 @@ function Dashboard() {
         ) : (
           <div className="space-y-3">
             {projects.map(p => (
-              <div key={p.id} className="bg-white/5 border border-white/10 rounded-xl px-5 py-4 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-white font-mono font-semibold text-sm">{p.id}</p>
-                  <p className="text-white/30 text-xs mt-0.5">{new Date(p.created_at).toLocaleDateString()}</p>
+              <div key={p.id} className="bg-white/5 border border-white/10 rounded-xl overflow-hidden">
+                {/* Project row - clickable header */}
+                <div className="px-5 py-4 flex items-center justify-between gap-4 cursor-pointer hover:bg-white/5 transition-colors"
+                  onClick={() => toggleProject(p.id)}>
+                  <div>
+                    <p className="text-white font-mono font-semibold text-sm">{p.id}</p>
+                    <p className="text-white/30 text-xs mt-0.5">{new Date(p.created_at).toLocaleDateString()}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button onClick={e => { e.stopPropagation(); deleteProject(p.id); }}
+                      className="text-white/20 hover:text-red-400 transition-colors text-sm">Delete</button>
+                    <span className={`text-white/30 text-xs transition-transform duration-200 inline-block ${expandedProject === p.id ? 'rotate-180' : ''}`}>▼</span>
+                  </div>
                 </div>
-                <button onClick={() => deleteProject(p.id)} className="text-white/20 hover:text-red-400 transition-colors text-sm">Delete</button>
+
+                {/* Backups panel */}
+                {expandedProject === p.id && (
+                  <div className="border-t border-white/10 px-5 py-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <p className="text-white/40 text-xs">Backups</p>
+                      <button onClick={() => triggerBackup(p.id)}
+                        disabled={triggeringBackup === p.id}
+                        className="text-xs bg-white/10 text-white px-3 py-1 rounded-lg hover:bg-white/20 transition-colors disabled:opacity-50">
+                        {triggeringBackup === p.id ? 'Starting...' : '+ Back up now'}
+                      </button>
+                    </div>
+
+                    {backupsLoading[p.id] ? (
+                      <p className="text-white/20 text-xs">Loading backups...</p>
+                    ) : !backups[p.id]?.length ? (
+                      <p className="text-white/20 text-xs">No backups yet. First automated backup runs within 24 hours.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {backups[p.id].map(b => (
+                          <div key={b.id} className="flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-1.5 h-1.5 rounded-full ${
+                                b.status === 'completed' ? 'bg-green-400' :
+                                b.status === 'failed' ? 'bg-red-400' : 'bg-yellow-400'
+                              }`} />
+                              <span className="text-white/50">{new Date(b.created_at).toLocaleString()}</span>
+                              {b.size_bytes && (
+                                <span className="text-white/20">
+                                  {b.size_bytes > 1024 * 1024
+                                    ? `${(b.size_bytes / 1024 / 1024).toFixed(1)} MB`
+                                    : `${(b.size_bytes / 1024).toFixed(0)} KB`}
+                                </span>
+                              )}
+                            </div>
+                            {b.status === 'completed' && (
+                              <button onClick={() => downloadBackup(p.id, b.id)}
+                                className="text-white/30 hover:text-white/60 transition-colors">
+                                Download
+                              </button>
+                            )}
+                            {b.status === 'failed' && b.error_message && (
+                              <span className="text-red-400/60 truncate max-w-[200px]">{b.error_message}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

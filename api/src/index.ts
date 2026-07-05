@@ -9,6 +9,8 @@ import queryRouter from './routes/query'
 import schemaRouter from './routes/schema'
 import migrationsRouter from './routes/migrations'
 import adminRouter from './routes/admin'
+import backupsRouter from './routes/backups'
+import { startCron } from './cron'
 
 const app = express()
 
@@ -35,9 +37,13 @@ app.use('/projects', projectsRouter)
 app.use('/projects/:projectId/query', (_req, _res, next) => { next() }, queryRouter)
 app.use('/projects/:projectId/schema', (_req, _res, next) => { next() }, schemaRouter)
 app.use('/projects/:projectId/migrations', (_req, _res, next) => { next() }, migrationsRouter)
+app.use('/projects/:projectId/backups', (_req, _res, next) => { next() }, backupsRouter)
 
 const port = Number(process.env.PORT ?? 3000)
 
 bootstrapSystemTables()
-  .then(() => app.listen(port, () => console.log(`basely-api listening on :${port}`)))
+  .then(() => {
+    app.listen(port, () => console.log(`basely-api listening on :${port}`))
+    startCron()
+  })
   .catch(err => { console.error('Failed to bootstrap:', err); process.exit(1) })

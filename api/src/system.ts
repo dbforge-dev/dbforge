@@ -45,6 +45,21 @@ export async function bootstrapSystemTables() {
     `)
 
     await client.query(`
+      CREATE TABLE IF NOT EXISTS _dbforge.backups (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        user_id INTEGER NOT NULL,
+        size_bytes INTEGER,
+        r2_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        error_message TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+
+    await client.query(`CREATE INDEX IF NOT EXISTS backups_project_id_idx ON _dbforge.backups(project_id)`)
+
+    await client.query(`
       CREATE TABLE IF NOT EXISTS _dbforge.password_reset_tokens (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES _dbforge.users(id) ON DELETE CASCADE,
