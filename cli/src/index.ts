@@ -237,4 +237,121 @@ gen
     }
   })
 
+// ── migrate ───────────────────────────────────────────────────────────────────
+const migrate = program.command('migrate')
+
+migrate
+  .command('supabase')
+  .description('Migrate schema (and optionally data) from a Supabase project to Basely')
+  .requiredOption('--from <connection-string>', 'Supabase Postgres connection string (from Supabase dashboard → Settings → Database → Connection string)')
+  .option('--project <id>', 'Basely project ID to create (auto-generated if omitted)')
+  .option('--data', 'Also migrate table data (default: schema only)')
+  .option('--dry-run', 'Print what would happen without making changes')
+  .action(async (opts) => {
+    const { execFile } = await import('child_process')
+    const { promisify } = await import('util')
+    const execFileAsync = promisify(execFile)
+
+    // Step 1 — test source connection
+    const connectSpinner = ora('Connecting to Supabase...').start()
+    try {
+      await execFileAsync('psql', [opts.from, '-c', 'SELECT 1'], { timeout: 10000 })
+      connectSpinner.succeed('Connected to Supabase')
+    } catch {
+      connectSpinner.fail('Could not connect to Supabase. Check your connection string.')
+      console.log(chalk.dim('\nTip: use the "Direct connection" string from Supabase → Settings → Database, not the pooler URL.'))
+      process.exit(1)
+    }
+
+    // Step 2 — dump schema from Supabase (public schema only, no owner/ACL/comments)
+    const dumpSpinner = ora('Dumping schema from Supabase...').start()
+    let schemaSql: string
+    try {
+      const dumpArgs = [
+        '--schema-only',
+        '--no-owner',
+        '--no-acl',
+        '--no-comments',
+        '--schema', 'public',
+        opts.from,
+      ]
+      if (opts.data) dumpArgs.splice(0, 1) // remove --schema-only to include data
+      const { stdout } = await execFileAsync('pg_dump', dumpArgs, { maxBuffer: 100 * 1024 * 1024 })
+      schemaSql = stdout
+      dumpSpinner.succeed(`Schema dumped (${Math.round(schemaSql.length / 1024)} KB)`)
+    } catch (err: any) {
+      dumpSpinner.fail(`pg_dump failed: ${err.message}`)
+      console.log(chalk.dim('\nMake sure pg_dump is installed: brew install postgresql'))
+      process.exit(1)
+    }
+
+    if (opts.dryRun) {
+      console.log(chalk.yellow('\n── DRY RUN — no changes made ──'))
+      console.log(chalk.dim(`Would create Basely project${opts.project ? `: ${opts.project}` : ' (auto ID)'}`)  )
+      console.log(chalk.dim(`Would apply ${schemaSql.split('\n').length} lines of SQL`))
+      if (opts.data) console.log(chalk.dim('Would migrate table data'))
+      process.exit(0)
+    }
+
+    // Step 3 — create Basely project
+    const provisionSpinner = ora('Provisioning Basely project...').start()
+    let project: any
+    try {
+      project = await api.createProject(opts.project)
+      saveProject({ ...project, createdAt: new Date().toISOString() })
+      provisionSpinner.succeed(`Project created: ${chalk.bold(project.id)}`)
+    } catch (err: any) {
+      provisionSpinner.fail(`Failed to create project: ${err.message}`)
+      process.exit(1)
+    }
+
+    // Step 4 — apply schema to Basely project
+    const applySpinner = ora('Applying schema to Basely...').start()
+    try {
+      // Strip pg_dump noise that won't work in our scoped schema:
+      // - SET/SELECT statements that require superuser
+      // - Extension creates (we don't have superuser)
+      // - Comments on extensions
+      const cleaned = schemaSql
+        .split('\n')
+        .filter(line => {
+          const l = line.trim().toUpperCase()
+          if (l.startsWith('CREATE EXTENSION')) return false
+          if (l.startsWith('COMMENT ON EXTENSION')) return false
+          if (l.startsWith('SELECT PG_CATALOG.SET_CONFIG')) return false
+          return true
+        })
+        .join('\n')
+
+      await api.query(project.id, project.connectionString, cleaned)
+      applySpinner.succeed('Schema applied')
+    } catch (err: any) {
+      applySpinner.fail(`Schema apply failed: ${err.message}`)
+      console.log(chalk.dim('\nYour Basely project was created. You can retry with:'))
+      console.log(chalk.dim(`  psql "${project.connectionString}" < schema.sql`))
+      process.exit(1)
+    }
+
+    // Step 5 — verify by introspecting tables
+    let tableCount = 0
+    try {
+      const schema = await api.schema(project.id)
+      tableCount = Object.keys(schema.tables as object).length
+    } catch {}
+
+    // Done
+    console.log('')
+    console.log(chalk.green('✓ Migration complete'))
+    console.log('')
+    console.log(`  Project:     ${chalk.bold(project.id)}`)
+    console.log(`  Tables:      ${tableCount} migrated`)
+    console.log(`  Connection:  ${chalk.cyan(project.connectionString)}`)
+    console.log('')
+    console.log(chalk.dim('Saved to ~/.basely/projects.json'))
+    if (opts.data) {
+      console.log('')
+      console.log(chalk.dim('Note: data migration included. Verify row counts before switching traffic.'))
+    }
+  })
+
 program.parse()
