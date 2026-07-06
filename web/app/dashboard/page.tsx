@@ -53,6 +53,7 @@ function Dashboard() {
   const [backups, setBackups] = useState<Record<string, Backup[]>>({});
   const [backupsLoading, setBackupsLoading] = useState<Record<string, boolean>>({});
   const [triggeringBackup, setTriggeringBackup] = useState<string | null>(null);
+  const [connStats, setConnStats] = useState<Record<string, {limit: number, active: number} | null>>({});
 
   const upgraded = searchParams.get("upgraded") === "1";
 
@@ -117,6 +118,17 @@ function Dashboard() {
     }
   }
 
+  async function loadConnStats(projectId: string) {
+    if (!apiKey) return;
+    try {
+      const res = await fetch(`${API}/projects/${projectId}/connections`, {
+        headers: { Authorization: `Bearer ${apiKey}` }
+      });
+      const data = await res.json();
+      setConnStats(prev => ({ ...prev, [projectId]: data }));
+    } catch {}
+  }
+
   async function loadBackups(projectId: string) {
     if (!apiKey) return;
     setBackupsLoading(prev => ({ ...prev, [projectId]: true }));
@@ -160,6 +172,7 @@ function Dashboard() {
     } else {
       setExpandedProject(projectId);
       if (!backups[projectId]) loadBackups(projectId);
+      loadConnStats(projectId);
     }
   }
 
@@ -325,6 +338,25 @@ function Dashboard() {
                 {/* Backups panel */}
                 {expandedProject === p.id && (
                   <div className="border-t border-white/10 px-5 py-4">
+                    {connStats[p.id] && (
+                      <div className="flex items-center gap-4 mb-4 pb-4 border-b border-white/5">
+                        <div>
+                          <p className="text-white/30 text-xs mb-0.5">Active connections</p>
+                          <p className="text-white text-sm font-mono">{connStats[p.id]!.active} / {connStats[p.id]!.limit === -1 ? '∞' : connStats[p.id]!.limit}</p>
+                        </div>
+                        <div className="h-1.5 flex-1 bg-white/10 rounded-full overflow-hidden">
+                          {connStats[p.id]!.limit > 0 && (
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${Math.min(100, (connStats[p.id]!.active / connStats[p.id]!.limit) * 100)}%`,
+                                backgroundColor: connStats[p.id]!.active / connStats[p.id]!.limit > 0.8 ? '#f87171' : connStats[p.id]!.active / connStats[p.id]!.limit > 0.5 ? '#fb923c' : '#4ade80'
+                              }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between mb-3">
                       <p className="text-white/40 text-xs">Backups</p>
                       <button onClick={() => triggerBackup(p.id)}
