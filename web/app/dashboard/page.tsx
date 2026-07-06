@@ -202,6 +202,8 @@ function Dashboard() {
           <a href="/" className="text-white font-semibold tracking-tight">basely</a>
           <div className="flex items-center gap-4 text-sm">
             <a href="/dashboard/keys" className="text-white/50 hover:text-white transition-colors">API keys</a>
+            <a href="/docs" className="text-white/50 hover:text-white transition-colors">Docs</a>
+            <a href="mailto:hello@basely.cc" className="text-white/50 hover:text-white transition-colors">Support</a>
             <button onClick={() => { clearSession(); router.push("/"); }} className="text-white/30 hover:text-white/60 transition-colors">Log out</button>
           </div>
         </div>
