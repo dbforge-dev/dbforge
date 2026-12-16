@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express'
 import Stripe from 'stripe'
 import { adminPool } from '../db'
 import { requireJwt } from './auth'
-import { planFromPriceId, PLAN_LIMITS } from '../plans'
+import { PLAN_LIMITS } from '../plans'
+import { handleBillingEvent } from '../billing-webhook'
 
 const router = Router()
 
@@ -56,7 +57,8 @@ router.post('/checkout', requireJwt, async (req: any, res) => {
     line_items: [{ price: priceId, quantity: 1 }],
     success_url: `${process.env.WEB_URL}/dashboard?upgraded=1`,
     cancel_url: `${process.env.WEB_URL}/dashboard`,
-    metadata: { userId: String(req.user.userId) },
+    metadata: { app: 'dbforge', userId: String(req.user.userId) },
+    subscription_data: { metadata: { app: 'dbforge', userId: String(req.user.userId) } },
   })
 
   res.json({ url: session.url })
@@ -92,42 +94,13 @@ router.post('/webhook', async (req: Request, res: Response) => {
     return
   }
 
-  const s = event.data.object as any
+  const outcome = await handleBillingEvent(
+    event,
+    (sql, params) => adminPool.query(sql, params as any[]),
+    async (id) => (await stripe().checkout.sessions.retrieve(id, { expand: ['line_items'] })).line_items?.data[0]?.price?.id,
+  )
 
-  switch (event.type) {
-    case 'checkout.session.completed': {
-      // Subscription created — fetch line items to get price
-      const session = await stripe().checkout.sessions.retrieve(s.id, { expand: ['line_items'] })
-      const priceId = session.line_items?.data[0]?.price?.id ?? ''
-      const plan = planFromPriceId(priceId)
-      const userId = session.metadata?.userId
-      if (userId) {
-        await adminPool.query(
-          `UPDATE _dbforge.users SET plan = $1, stripe_subscription_id = $2 WHERE id = $3`,
-          [plan, session.subscription, userId]
-        )
-      }
-      break
-    }
-    case 'customer.subscription.updated': {
-      const priceId = s.items?.data[0]?.price?.id ?? ''
-      const plan = planFromPriceId(priceId)
-      await adminPool.query(
-        `UPDATE _dbforge.users SET plan = $1 WHERE stripe_subscription_id = $2`,
-        [plan, s.id]
-      )
-      break
-    }
-    case 'customer.subscription.deleted': {
-      await adminPool.query(
-        `UPDATE _dbforge.users SET plan = 'hobby', stripe_subscription_id = NULL WHERE stripe_subscription_id = $1`,
-        [s.id]
-      )
-      break
-    }
-  }
-
-  res.json({ received: true })
+  res.json({ received: true, outcome })
 })
 
 export default router
