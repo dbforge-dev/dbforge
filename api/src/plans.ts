@@ -6,10 +6,13 @@ export const PLAN_LIMITS: Record<Plan, { projects: number; label: string; price:
   builder: { projects: 10, label: 'Builder', price: 15 },
 }
 
-export function planFromPriceId(priceId: string): Plan {
-  const map: Record<string, Plan> = {
-    [process.env.STRIPE_PRICE_INDIE   ?? '']: 'indie',
-    [process.env.STRIPE_PRICE_BUILDER ?? '']: 'builder',
-  }
-  return map[priceId] ?? 'hobby'
+/**
+ * The paid plan for one of DBForge's own Stripe prices, or null for any other price. One Stripe account serves every
+ * app, so an unknown price is another app's (or a mistake) and must never change a user's plan.
+ */
+export function planFromPriceId(priceId: string | null | undefined, env: NodeJS.ProcessEnv = process.env): Plan | null {
+  if (!priceId) return null
+  if (env.STRIPE_PRICE_INDIE && priceId === env.STRIPE_PRICE_INDIE) return 'indie'
+  if (env.STRIPE_PRICE_BUILDER && priceId === env.STRIPE_PRICE_BUILDER) return 'builder'
+  return null
 }
