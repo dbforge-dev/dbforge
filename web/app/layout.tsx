@@ -2,13 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "basely — AI-native Postgres in seconds",
-  description: "Spin up isolated Postgres databases instantly. Built for AI agents, CLIs, and indie developers.",
-  openGraph: {
-    title: "basely — AI-native Postgres in seconds",
-    description: "Spin up isolated Postgres databases instantly. Built for AI agents, CLIs, and MCP.",
-    siteName: "basely",
-  },
+  title: "Basely has been retired",
+  description: "Basely has been retired. Thank you to everyone who used it.",
+  robots: { index: false },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
